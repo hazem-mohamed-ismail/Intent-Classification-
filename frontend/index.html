@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Banking77 Intent Classifier</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      background: #f3f5f8;
+      color: #202633;
+      font-family: Arial, sans-serif;
+    }
+
+    main {
+      box-sizing: border-box;
+      width: auto;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 24px;
+      background: #ffffff;
+      border: 1px solid #dce1e8;
+      border-radius: 8px;
+    }
+
+    h1 {
+      margin-top: 0;
+      font-size: 26px;
+    }
+
+    label {
+      display: block;
+      margin: 18px 0 8px;
+      font-weight: bold;
+    }
+
+    textarea, select {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #aeb8c5;
+      border-radius: 4px;
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 130px;
+      resize: vertical;
+    }
+
+    #result {
+      margin-top: 22px;
+      padding: 16px;
+      background: #f7f9fc;
+      border: 1px solid #dce1e8;
+      border-radius: 4px;
+    }
+
+    #result.error {
+      color: #b42318;
+      background: #fff4f2;
+      border-color: #f2b8b5;
+    }
+
+    #result h2 {
+      margin: 0 0 12px;
+      font-size: 20px;
+    }
+
+    #top3 {
+      padding-left: 22px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Banking77 Intent Classifier</h1>
+    <label for="text">Enter a banking message</label>
+    <textarea id="text" maxlength="500" placeholder="For example: Where is my new card?"></textarea>
+
+    <label for="model">Choose a model</label>
+    <select id="model">
+      <option value="minilm">MiniLM</option>
+      <option value="distilbert">DistilBERT</option>
+      <option value="bert">BERT</option>
+      <option value="roberta">RoBERTa</option>
+      <option value="electra">ELECTRA</option>
+    </select>
+
+    <section id="result" aria-live="polite">
+      <p id="message">Type a message to see its predicted intent.</p>
+      <div id="prediction" hidden>
+        <h2 id="label"></h2>
+        <p>Confidence: <span id="confidence"></span></p>
+        <h3>Top 3 predictions</h3>
+        <ol id="top3"></ol>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const textInput = document.getElementById("text");
+    const modelInput = document.getElementById("model");
+    const resultBox = document.getElementById("result");
+    const message = document.getElementById("message");
+    const prediction = document.getElementById("prediction");
+    const label = document.getElementById("label");
+    const confidence = document.getElementById("confidence");
+    const top3 = document.getElementById("top3");
+    let debounceTimer;
+
+    function resetResult() {
+      resultBox.classList.remove("error");
+      message.textContent = "Type a message to see its predicted intent.";
+      message.hidden = false;
+      prediction.hidden = true;
+      top3.replaceChildren();
+    }
+
+    function showError(text) {
+      resultBox.classList.add("error");
+      prediction.hidden = true;
+      message.hidden = false;
+      message.textContent = text;
+    }
+
+    async function getPrediction() {
+      const text = textInput.value.trim();
+      if (!text) {
+        resetResult();
+        return;
+      }
+
+      try {
+        const response = await fetch("http://localhost:8000/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, model: modelInput.value })
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          const errorText = typeof data.detail === "string"
+            ? data.detail
+            : JSON.stringify(data.detail || data);
+          showError(errorText);
+          return;
+        }
+
+        resultBox.classList.remove("error");
+        message.hidden = true;
+        prediction.hidden = false;
+        label.textContent = data.label;
+        confidence.textContent = (data.confidence * 100).toFixed(1) + "%";
+        top3.replaceChildren();
+        data.top3.forEach(function (item) {
+          const listItem = document.createElement("li");
+          listItem.textContent = item.label + " — " + (item.score * 100).toFixed(1) + "%";
+          top3.appendChild(listItem);
+        });
+      } catch (error) {
+        showError("API is not running");
+      }
+    }
+
+    textInput.addEventListener("input", function () {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(getPrediction, 400);
+    });
+
+    modelInput.addEventListener("change", function () {
+      clearTimeout(debounceTimer);
+      getPrediction();
+    });
+  </script>
+</body>
+</html>
