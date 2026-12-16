@@ -5,6 +5,92 @@ This file maintains an up-to-date list of project files and structure.
 ## File Structure
 
 - 📁 `.vscode/`
+  - 📄 `.vscode\project-structure.md` (Markdown)
+  - 📄 `.vscode\settings.json` (JSON)
+- 📁 `api/`
+  - 📁 `api\__pycache__/`
+    - 📄 `api\__pycache__\app.cpython-313.pyc` (Unknown)
+  - 📄 `api\app.py` (Python)
+    - *Imports:* `contextlib`, `pathlib`, `csv`, `json`, `threading`, `joblib`, `torch`, `fastapi`, `fastapi.responses`, `fastapi.middleware.cors`, `pydantic`, `torch`, `transformers`
+    - *Exports:* `EncoderClassifier`, `load_predictor`, `PredictionRequest`, `index`, `health`, `predict`
+    - *Routes Provided:* `GET /`, `GET /health`, `GET /predict`
+- 📁 `data/`
+  - 📄 `data\categories.json` (JSON)
+  - 📄 `data\fit.csv` (Unknown)
+  - 📄 `data\test.csv` (Unknown)
+  - 📄 `data\train.csv` (Unknown)
+  - 📄 `data\validation.csv` (Unknown)
+- 📁 `docs/`
+  - 📄 `docs\comparison.png` (Unknown)
+  - 📄 `docs\distribution.png` (Unknown)
+  - 📄 `docs\lime_correct.png` (Unknown)
+  - 📄 `docs\lime_incorrect.png` (Unknown)
+  - 📄 `docs\results.csv` (Unknown)
+- 📁 `frontend/`
+  - 📄 `frontend\index.html` (HTML)
+- 📁 `models/`
+  - 📁 `models\baseline/`
+    - 📄 `models\baseline\classifier.joblib` (Unknown)
+  - 📁 `models\bert/`
+    - 📄 `models\bert\config.json` (JSON)
+    - 📄 `models\bert\head.pt` (Unknown)
+    - 📄 `models\bert\model.safetensors` (Unknown)
+    - 📄 `models\bert\special_tokens_map.json` (JSON)
+    - 📄 `models\bert\tokenizer_config.json` (JSON)
+    - 📄 `models\bert\tokenizer.json` (JSON)
+    - 📄 `models\bert\vocab.txt` (Unknown)
+  - 📁 `models\distilbert/`
+    - 📄 `models\distilbert\config.json` (JSON)
+    - 📄 `models\distilbert\head.pt` (Unknown)
+    - 📄 `models\distilbert\model.safetensors` (Unknown)
+    - 📄 `models\distilbert\special_tokens_map.json` (JSON)
+    - 📄 `models\distilbert\tokenizer_config.json` (JSON)
+    - 📄 `models\distilbert\tokenizer.json` (JSON)
+    - 📄 `models\distilbert\vocab.txt` (Unknown)
+  - 📁 `models\electra/`
+    - 📄 `models\electra\config.json` (JSON)
+    - 📄 `models\electra\head.pt` (Unknown)
+    - 📄 `models\electra\model.safetensors` (Unknown)
+    - 📄 `models\electra\special_tokens_map.json` (JSON)
+    - 📄 `models\electra\tokenizer_config.json` (JSON)
+    - 📄 `models\electra\tokenizer.json` (JSON)
+    - 📄 `models\electra\vocab.txt` (Unknown)
+  - 📁 `models\minilm/`
+    - 📄 `models\minilm\config.json` (JSON)
+    - 📄 `models\minilm\head.pt` (Unknown)
+    - 📄 `models\minilm\model.safetensors` (Unknown)
+    - 📄 `models\minilm\special_tokens_map.json` (JSON)
+    - 📄 `models\minilm\tokenizer_config.json` (JSON)
+    - 📄 `models\minilm\tokenizer.json` (JSON)
+    - 📄 `models\minilm\vocab.txt` (Unknown)
+  - 📁 `models\roberta/`
+    - 📄 `models\roberta\config.json` (JSON)
+    - 📄 `models\roberta\head.pt` (Unknown)
+    - 📄 `models\roberta\merges.txt` (Unknown)
+    - 📄 `models\roberta\model.safetensors` (Unknown)
+    - 📄 `models\roberta\special_tokens_map.json` (JSON)
+    - 📄 `models\roberta\tokenizer_config.json` (JSON)
+    - 📄 `models\roberta\tokenizer.json` (JSON)
+    - 📄 `models\roberta\vocab.json` (JSON)
+  - 📁 `models\roberta_int8/`
+    - 📄 `models\roberta_int8\config.json` (JSON)
+    - 📄 `models\roberta_int8\merges.txt` (Unknown)
+    - 📄 `models\roberta_int8\special_tokens_map.json` (JSON)
+    - 📄 `models\roberta_int8\tokenizer_config.json` (JSON)
+    - 📄 `models\roberta_int8\tokenizer.json` (JSON)
+    - 📄 `models\roberta_int8\vocab.json` (JSON)
+    - 📄 `models\roberta_int8\weights.pt` (Unknown)
+  - 📄 `models\.gitkeep` (Unknown)
+- 📁 `notebooks/`
+  - 📄 `notebooks\00_data_baseline.ipynb` (Unknown)
+  - 📄 `notebooks\01_minilm.ipynb` (Unknown)
+  - 📄 `notebooks\02_electra.ipynb` (Unknown)
+  - 📄 `notebooks\03_distilbert.ipynb` (Unknown)
+  - 📄 `notebooks\04_bert.ipynb` (Unknown)
+  - 📄 `notebooks\05_roberta.ipynb` (Unknown)
+- 📄 `.gitignore` (Unknown)
+- 📄 `README.md` (Markdown)
+- 📄 `requirements.txt` (Unknown)
 
 ---
-Last updated: 2026-12-16T10:03:37.339Z
+Last updated: 2026-12-21T18:33:15.151Z

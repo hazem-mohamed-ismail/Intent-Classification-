@@ -1,97 +1,126 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+import csv
+import json
+from threading import Lock
 
+import joblib
+import torch
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from torch import nn
+from transformers import AutoConfig, AutoModel, AutoTokenizer
 
-# Set this to False after saving the trained models into the models folder.
-USE_MOCK = True
+ROOT = Path(__file__).resolve().parents[1]
+MODELS = ROOT / "models"
+LABELS = json.loads((ROOT / "data/categories.json").read_text())
+NAMES = ("baseline", "minilm", "electra", "distilbert", "bert", "roberta")
+lock = Lock()
 
-# These are the model names accepted by the API and their saved folders.
-MODEL_NAMES = ("minilm", "distilbert", "bert", "roberta", "electra")
-MODEL_ROOT = Path(__file__).resolve().parent.parent / "models"
-loaded_models = {}
+
+class EncoderClassifier(nn.Module):
+    def __init__(self, encoder):
+        super().__init__()
+        self.encoder = encoder
+        size = encoder.config.hidden_size
+        self.head = nn.Sequential(
+            nn.LayerNorm(size),
+            nn.Dropout(0.1),
+            nn.Linear(size, len(LABELS))
+        )
+
+    def forward(self, input_ids, attention_mask, **kwargs):
+        states = self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+        mask = attention_mask.unsqueeze(-1).float()
+        pooled = (states * mask).sum(1) / mask.sum(1).clamp_min(1)
+        return self.head(pooled)
+
+
+def load_predictor(name):
+    folder = MODELS / name
+    if name == "baseline":
+        clf = joblib.load(folder / "classifier.joblib")
+        order = [list(clf.classes_).index(label) for label in LABELS]
+        return lambda text: clf.predict_proba([text])[0, order]
+
+    tokenizer = AutoTokenizer.from_pretrained(folder, local_files_only=True)
+    if name.endswith("_int8"):
+        encoder = AutoModel.from_config(AutoConfig.from_pretrained(folder))
+        net = EncoderClassifier(encoder.eval())
+        torch.ao.quantization.quantize_dynamic(net.encoder, {nn.Linear}, dtype=torch.qint8, inplace=True)
+        net.load_state_dict(torch.load(folder / "weights.pt", map_location="cpu", weights_only=True))
+    else:
+        net = EncoderClassifier(AutoModel.from_pretrained(folder, local_files_only=True))
+        net.head.load_state_dict(torch.load(folder / "head.pt", map_location="cpu", weights_only=True))
+    net.eval()
+
+    @torch.inference_mode()
+    def predict_one(text):
+        tokens = tokenizer(text, max_length=48, padding="max_length", truncation=True, return_tensors="pt")
+        return net(**tokens).softmax(-1)[0].numpy()
+
+    return predict_one
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Real models are loaded once when the API starts, not for each request.
-    if not USE_MOCK:
-        from transformers import pipeline
-
-        for model_name in MODEL_NAMES:
-            model_path = MODEL_ROOT / model_name
-            if model_path.is_dir():
-                loaded_models[model_name] = pipeline(
-                    "text-classification", model=str(model_path)
-                )
+async def lifespan(app):
+    torch.set_num_threads(2)
+    predictors = {}
+    scores = {}
+    report = ROOT / "docs/results.csv"
+    if not report.exists():
+        app.state.predictors = {}
+        app.state.default = None
+        yield
+        return
+    with report.open(encoding="utf-8") as results:
+        for row in csv.DictReader(results):
+            scores[row["model"]] = float(row["validation"])
+    for name in (*NAMES, *(f"{n}_int8" for n in NAMES[1:])):
+        artifact = "classifier.joblib" if name == "baseline" else "weights.pt" if name.endswith("_int8") else "head.pt"
+        if not (MODELS / name / artifact).exists():
+            continue
+        predictors[name] = load_predictor(name)
+    candidates = [n for n in NAMES if n in predictors and n in scores]
+    app.state.predictors = predictors
+    app.state.default = max(candidates, key=scores.get) if candidates else next(iter(predictors), None)
     yield
-    loaded_models.clear()
+    predictors.clear()
 
 
 app = FastAPI(title="Banking77 Intent Classifier", lifespan=lifespan)
-
-# Allow the standalone web page to send requests to this API.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=["null", "http://localhost:8000", "http://127.0.0.1:8000"],
+                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 
 class PredictionRequest(BaseModel):
-    # Pydantic checks the text length before the prediction endpoint runs.
-    text: str = Field(..., min_length=1, max_length=500)
-    model: str = "minilm"
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid",
+                              json_schema_extra={"examples": [{"text": "Where is my new card?"}]})
+    text: str = Field(min_length=1, max_length=500, pattern=r"\p{L}")
+    model: str | None = Field(default=None, description="Omit to use the validation winner. See /health for available names.")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(ROOT / "frontend/index.html")
 
 
 @app.get("/health")
 def health():
-    # In mock mode every supported name is available; real mode lists loaded models.
-    models = list(MODEL_NAMES) if USE_MOCK else list(loaded_models)
-    return {"status": "ok", "models": models}
+    return {"status": "ok" if app.state.predictors else "unavailable",
+            "models": list(app.state.predictors), "default": app.state.default}
 
 
 @app.post("/predict")
 def predict(request: PredictionRequest):
-    # Reject misspelled names with a helpful list of accepted choices.
-    if request.model not in MODEL_NAMES:
-        valid_names = ", ".join(MODEL_NAMES)
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown model '{request.model}'. Valid models: {valid_names}.",
-        )
-
-    if USE_MOCK:
-        # A fixed example response makes the API usable before models are installed.
-        predictions = [
-            {"label": "card_arrival", "score": 0.82},
-            {"label": "lost_or_stolen_card", "score": 0.11},
-            {"label": "card_not_working", "score": 0.04},
-        ]
-    else:
-        # A known model may still be unavailable if its folder was not found at startup.
-        if request.model not in loaded_models:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Model '{request.model}' is not loaded. Add its folder under models/ and restart the API.",
-            )
-
-        output = loaded_models[request.model](request.text, top_k=3)
-        # Transformers can return either a list of predictions or a nested list.
-        if output and isinstance(output[0], list):
-            output = output[0]
-        predictions = [
-            {"label": item["label"], "score": float(item["score"])}
-            for item in output[:3]
-        ]
-
-    return {
-        "model": request.model,
-        "label": predictions[0]["label"],
-        "confidence": predictions[0]["score"],
-        "top3": predictions,
-    }
+    name = app.state.default if request.model is None else request.model
+    if not app.state.predictors:
+        raise HTTPException(503, "No trained models found. Run the notebooks and restart.")
+    if name not in app.state.predictors:
+        raise HTTPException(400, "Choose one of: " + ", ".join(app.state.predictors))
+    with lock:
+        scores = app.state.predictors[name](" ".join(request.text.split()))
+    i = int(scores.argmax())
+    return {"label": LABELS[i], "confidence": float(scores[i])}

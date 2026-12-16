@@ -1,0 +1,6 @@
+{
+  "python.defaultInterpreterPath": "C:\\Users\\hazem\\Documents\\Codex\\2026-12-21\\c-users-hazem-onedrive-intent-classification\\work\\env\\Scripts\\python.exe",
+  "terminal.integrated.env.windows": {
+    "PATH": "C:\\Users\\hazem\\Documents\\Codex\\2026-12-21\\c-users-hazem-onedrive-intent-classification\\work\\env\\Scripts;${env:PATH}"
+  }
+}

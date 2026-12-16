@@ -15,7 +15,7 @@
 
     main {
       box-sizing: border-box;
-      width: auto;
+      width: 100%;
       max-width: 600px;
       margin: 0 auto;
       padding: 24px;
@@ -55,6 +55,7 @@
       background: #f7f9fc;
       border: 1px solid #dce1e8;
       border-radius: 4px;
+      overflow-wrap: anywhere;
     }
 
     #result.error {
@@ -64,13 +65,10 @@
     }
 
     #result h2 {
-      margin: 0 0 12px;
+      margin-top: 0;
       font-size: 20px;
     }
 
-    #top3 {
-      padding-left: 22px;
-    }
   </style>
 </head>
 <body>
@@ -80,12 +78,13 @@
     <textarea id="text" maxlength="500" placeholder="For example: Where is my new card?"></textarea>
 
     <label for="model">Choose a model</label>
-    <select id="model">
+    <select id="model" disabled>
       <option value="minilm">MiniLM</option>
       <option value="distilbert">DistilBERT</option>
       <option value="bert">BERT</option>
       <option value="roberta">RoBERTa</option>
       <option value="electra">ELECTRA</option>
+      <option value="baseline">TF-IDF + Logistic Regression</option>
     </select>
 
     <section id="result" aria-live="polite">
@@ -93,8 +92,6 @@
       <div id="prediction" hidden>
         <h2 id="label"></h2>
         <p>Confidence: <span id="confidence"></span></p>
-        <h3>Top 3 predictions</h3>
-        <ol id="top3"></ol>
       </div>
     </section>
   </main>
@@ -107,15 +104,15 @@
     const prediction = document.getElementById("prediction");
     const label = document.getElementById("label");
     const confidence = document.getElementById("confidence");
-    const top3 = document.getElementById("top3");
+    const api = location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
     let debounceTimer;
+    let activeRequest;
 
     function resetResult() {
       resultBox.classList.remove("error");
       message.textContent = "Type a message to see its predicted intent.";
       message.hidden = false;
       prediction.hidden = true;
-      top3.replaceChildren();
     }
 
     function showError(text) {
@@ -132,18 +129,22 @@
         return;
       }
 
+      const request = new AbortController();
+      activeRequest = request;
       try {
-        const response = await fetch("http://localhost:8000/predict", {
+        const response = await fetch(api + "/predict", {
           method: "POST",
+          signal: request.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: text, model: modelInput.value })
         });
         const data = await response.json();
+        if (request.signal.aborted) return;
 
         if (!response.ok) {
           const errorText = typeof data.detail === "string"
             ? data.detail
-            : JSON.stringify(data.detail || data);
+            : "Enter a banking message with at least one letter.";
           showError(errorText);
           return;
         }
@@ -153,26 +154,44 @@
         prediction.hidden = false;
         label.textContent = data.label;
         confidence.textContent = (data.confidence * 100).toFixed(1) + "%";
-        top3.replaceChildren();
-        data.top3.forEach(function (item) {
-          const listItem = document.createElement("li");
-          listItem.textContent = item.label + " — " + (item.score * 100).toFixed(1) + "%";
-          top3.appendChild(listItem);
-        });
       } catch (error) {
-        showError("API is not running");
+        if (!request.signal.aborted) showError("API is not running");
       }
     }
 
-    textInput.addEventListener("input", function () {
+    function schedulePrediction(delay) {
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(getPrediction, 400);
-    });
+      activeRequest?.abort();
+      if (modelInput.disabled) return;
+      if (!textInput.value.trim()) return resetResult();
+      debounceTimer = setTimeout(getPrediction, delay);
+    }
 
-    modelInput.addEventListener("change", function () {
-      clearTimeout(debounceTimer);
-      getPrediction();
-    });
+    textInput.addEventListener("input", () => schedulePrediction(400));
+    modelInput.addEventListener("change", () => schedulePrediction(0));
+
+    async function loadModels() {
+      try {
+        const response = await fetch(api + "/health");
+        const data = await response.json();
+        if (!data.models.length) return showError("No trained models available.");
+        for (const name of data.models) {
+          if (name.endsWith("_int8")) {
+            const base = modelInput.querySelector('option[value="' + name.slice(0, -5) + '"]');
+            modelInput.add(new Option((base?.text || name) + " INT8", name));
+          }
+        }
+        for (const option of Array.from(modelInput.options)) {
+          if (!data.models.includes(option.value)) option.remove();
+        }
+        modelInput.value = data.default;
+        modelInput.disabled = false;
+        schedulePrediction(0);
+      } catch (error) {
+        showError("API is not running. Start it and refresh the page.");
+      }
+    }
+    loadModels();
   </script>
 </body>
 </html>
