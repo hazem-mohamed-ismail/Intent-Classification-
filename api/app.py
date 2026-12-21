@@ -69,13 +69,7 @@ async def lifespan(app):
     torch.set_num_threads(2)
     predictors = {}
     scores = {}
-    report = ROOT / "docs/results.csv"
-    if not report.exists():
-        app.state.predictors = {}
-        app.state.default = None
-        yield
-        return
-    with report.open(encoding="utf-8") as results:
+    with (ROOT / "docs/results.csv").open(encoding="utf-8") as results:
         for row in csv.DictReader(results):
             scores[row["model"]] = float(row["validation"])
     for name in (*NAMES, *(f"{n}_int8" for n in NAMES[1:])):
